@@ -33,6 +33,9 @@ MenphisRider stuff (Thanks for the contribute)
 
 * Garage management 
 * Owned cars management
+
+FreeInitial stuff (Thanks for the contribute)
+*Profile Management
   
 
 ## 🛠️ How it Works
