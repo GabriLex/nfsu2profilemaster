@@ -30,6 +30,12 @@ public sealed class MainForm : Form
         BackColor = Theme.Bg;
         DoubleBuffered = true;
         AutoScroll = true;
+        AllowDrop = true;                       // trascina un salvataggio sulla finestra per importarlo
+        DragEnter += (_, e) => { if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true) e.Effect = DragDropEffects.Copy; };
+        DragDrop += (_, e) =>
+        {
+            if (e.Data?.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0) ImportFromFile(files[0]);
+        };
 
         TrySetIcon();
         BuildUi();
@@ -140,6 +146,13 @@ public sealed class MainForm : Form
         AddSection("TOOLS", literal: true);
         AddButtonRow(("rename_btn", ApplyRename), ("backup_btn", ApplyBackup));
         AddButton("restore_btn", RestoreBackup, height: 34, fontSize: 11);
+        AddSeparator();
+
+        // Profili (idee da NFSU2 Profiles Manager di Freenitial)
+        AddSection("pm_section", tag: "Freenitial");
+        AddButton("pm_new", NewBlankProfile, height: 38, fontSize: 11);
+        AddButtonRow(("pm_import", ImportProfile), ("pm_export", ExportProfile));
+        AddButtonRow(("pm_clone", CloneProfile), ("pm_delete", DeleteProfile));
         AddSeparator();
 
         // Garage editor (funzioni da NFSU2-Savegame-Editor di hackch)
@@ -432,6 +445,117 @@ public sealed class MainForm : Form
         {
             Info("t_error", Strings.Get("err_admin"), DialogKind.Error);
         }
+    }
+
+    // ───────────────────────── Profili: importa / esporta / clona / elimina ─────────────────────────
+    // Idee da "NFSU2 Profiles Manager" di Freenitial (https://github.com/Freenitial/NFSU2_Profiles_Manager); codice scritto da zero.
+
+    private string TargetBaseFolder(string? preferProfileFile = null)
+    {
+        var known = new List<string>();
+        if (preferProfileFile != null) known.Add(preferProfileFile);
+        known.AddRange(_saves.Values);
+        return ProfileTools.GameBaseFolder(known);
+    }
+
+    private void ImportProfile()
+    {
+        using var dlg = new OpenFileDialog { Title = Strings.Get("pm_dlg_import"), Filter = "*.*|*.*", CheckFileExists = true };
+        if (dlg.ShowDialog(this) == DialogResult.OK) ImportFromFile(dlg.FileName);
+    }
+
+    /// <summary>Mette un salvataggio qualsiasi nella cartella del gioco come nuovo profilo (anche trascinandolo sulla finestra).</summary>
+    private void ImportFromFile(string file)
+    {
+        byte[] data;
+        try { data = File.ReadAllBytes(file); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Info("t_error", Strings.Get("err_admin"), DialogKind.Error);
+            return;
+        }
+        if (CareerSave.Check(data) != null)
+        {
+            Info("t_error", Strings.Get("pm_err_notsave"), DialogKind.Error);
+            return;
+        }
+        string? typed = ThemedDialog.Prompt(this, Strings.Get("pm_import_title"), Strings.Get("pm_import_prompt"),
+            ProfileTools.SuggestName(CareerSave.GetName(data), file));
+        if (string.IsNullOrWhiteSpace(typed)) return;
+        string name = typed.Trim();
+        AddProfile(name, baseDir => ProfileTools.Import(data, baseDir, name), "pm_imported", "", null);
+    }
+
+    private void NewBlankProfile()
+    {
+        string? typed = ThemedDialog.Prompt(this, Strings.Get("pm_new_title"), Strings.Get("pm_new_prompt"));
+        if (string.IsNullOrWhiteSpace(typed)) return;
+        string name = typed.Trim();
+        AddProfile(name, baseDir => ProfileTools.CreateBlank(baseDir, name), "pm_created", "", null);
+    }
+
+    private void CloneProfile()
+    {
+        var sel = Selected();
+        if (sel is null) return;
+        string? typed = ThemedDialog.Prompt(this, Strings.Get("pm_clone_title"), string.Format(Strings.Get("pm_clone_prompt"), sel.Value.Name));
+        if (string.IsNullOrWhiteSpace(typed)) return;
+        string name = typed.Trim(), source = sel.Value.Path;
+        AddProfile(name, baseDir => ProfileTools.Clone(source, baseDir, name), "pm_cloned", sel.Value.Name, source);
+    }
+
+    private void AddProfile(string name, Func<string, string> create, string doneKey, string sourceName, string? preferFile)
+    {
+        if (!SaveService.IsValidProfileName(name))
+        {
+            Info("t_error", Strings.Get("pm_err_name"), DialogKind.Error);
+            return;
+        }
+        try
+        {
+            string path = create(TargetBaseFolder(preferFile));
+            RefreshProfiles(name);
+            Info("t_done", string.Format(Strings.Get(doneKey), name, sourceName, path));
+        }
+        catch (IOException ex) when (ex.Message == "exists") { Info("t_error", Strings.Get("pm_err_exists"), DialogKind.Error); }
+        catch (InvalidDataException) { Info("t_error", Strings.Get("pm_err_notsave"), DialogKind.Error); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Info("t_error", Strings.Get("err_admin"), DialogKind.Error); }
+    }
+
+    private void DeleteProfile()
+    {
+        var sel = Selected();
+        if (sel is null) return;
+        if (!ProfileTools.IsStandardProfile(sel.Value.Path))
+        {
+            Info("t_warn", Strings.Get("pm_err_notstd"), DialogKind.Warn);
+            return;
+        }
+        if (!ThemedDialog.Confirm(this, Strings.Get("t_confirm"), string.Format(Strings.Get("pm_confirm_delete"), sel.Value.Name))) return;
+        try
+        {
+            string backup = ProfileTools.Delete(sel.Value.Path);
+            RefreshProfiles();
+            Info("t_done", string.Format(Strings.Get("pm_deleted"), sel.Value.Name, backup));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Info("t_error", Strings.Get("err_admin"), DialogKind.Error); }
+    }
+
+    private void ExportProfile()
+    {
+        var sel = Selected();
+        if (sel is null) return;
+        using var dlg = new SaveFileDialog
+        {
+            Title = Strings.Get("pm_dlg_export"), Filter = "*.sav|*.sav|*.*|*.*", DefaultExt = "sav", FileName = sel.Value.Name + ".sav",
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            ProfileTools.Export(sel.Value.Path, dlg.FileName);
+            Info("t_done", Strings.Get("pm_exported"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Info("t_error", Strings.Get("err_admin"), DialogKind.Error); }
     }
 
     private void ExtractCarPatch()
