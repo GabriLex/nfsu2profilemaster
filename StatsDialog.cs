@@ -25,7 +25,7 @@ public sealed class StatsDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         BackColor = Theme.Bg; ForeColor = Theme.TxtWhite; Font = Theme.Impact(10);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(520, 270);
+        ClientSize = new Size(520, 444);
 
         void Label(string text, int x, int y) => Controls.Add(new Label { Text = text, Left = x, Top = y, AutoSize = true });
         NumericUpDown Number(int x, int y, decimal value, decimal max)
@@ -55,8 +55,34 @@ public sealed class StatsDialog : Form
             rows.Add((rec, r, n, c, r.Value, n.Value, index));
         }
 
+        // Bank, gare disputate e spesa per ciascuna delle 5 auto della carriera
+        var general = new List<(int Off, NumericUpDown Box, decimal Old)>();
+        void Field(string text, int off, int x, int y)
+        {
+            Label(text, x, y + 3);
+            var box = Number(x + 120, y, BitConverter.ToUInt32(save, off), int.MaxValue);
+            general.Add((off, box, box.Value));
+        }
+        Field("Bank", 0xA16A, 12, 214);
+        Field(T("Gare disputate", "Races entered"), 0xA16F, 270, 214);
+        for (int car = 0; car < 5; car++)
+            Field(T($"Speso auto {car + 1}", $"Spent car {car + 1}"), 0x5870 + car * 0x7F2 + 0x6BE,
+                  car % 2 == 0 ? 12 : 270, 248 + car / 2 * 34);
+
+        var shops = Theme.MakeButton("", Theme.TxtWhite, Theme.BtnNorm, Theme.Border, Theme.BtnHov, Theme.BorderLt, 10);
+        shops.SetBounds(12, 356, 496, 32);
+        void ShopText() => shops.Text = T("SCOPRI I NEGOZI NASCOSTI", "DISCOVER HIDDEN SHOPS") +
+            $"  ({ShopService.Discovered(save)}/{ShopService.Total})";
+        ShopText();
+        shops.Click += (_, _) =>
+        {
+            try { ShopService.DiscoverAll(save); ShopText(); }   // si scrive con SALVA
+            catch (Exception ex) { ThemedDialog.Show(this, Strings.Get("t_error"), ex.Message, DialogKind.Error); }
+        };
+        Controls.Add(shops);
+
         var ok = Theme.MakeButton(T("SALVA", "SAVE"), Theme.TxtWhite, Theme.BtnNorm, Theme.Border, Theme.BtnHov, Theme.BorderLt, 11);
-        ok.SetBounds(12, 222, 496, 36);
+        ok.SetBounds(12, 396, 496, 36);
         ok.Click += (_, _) =>
         {
             try
@@ -68,6 +94,8 @@ public sealed class StatsDialog : Form
                     int i = x.Sponsor.SelectedIndex;
                     if (i != x.OldSponsor && i >= 0) BitConverter.GetBytes(i == 0 ? 0u : Hash(Sponsors[i])).CopyTo(save, x.Rec + Sponsor);
                 }
+                foreach (var g in general)
+                    if (g.Box.Value != g.Old) BitConverter.GetBytes((uint)g.Box.Value).CopyTo(save, g.Off);
                 CareerSave.RecalculateChecksums(save);
                 SaveService.BackupToDesktop(path, $"{profile}_statistiche_{DateTime.Now:yyyyMMdd_HHmmss}");
                 File.WriteAllBytes(path, save);

@@ -10,6 +10,8 @@ public sealed class MagazineDialog : Form
     private readonly CheckBox _goals = new();
     private readonly List<(string Dir, string Prefix)> _sources = new();
 
+    private static string Library => Path.Combine(AppContext.BaseDirectory, "Copertine");
+
     private static string T(string it, string en) => Strings.Current == "IT" ? it : en;
 
     public MagazineDialog(string savePath)
@@ -26,7 +28,7 @@ public sealed class MagazineDialog : Form
         ForeColor = Theme.TxtWhite;
         Font = Theme.Impact(10);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(600, 492);
+        ClientSize = new Size(600, 532);
 
         _list.SetBounds(12, 52, 250, 340);
         _list.CheckOnClick = true;
@@ -50,9 +52,17 @@ public sealed class MagazineDialog : Form
         Add(T("ANNULLA MODIFICHE", "UNDO CHANGES"), 12, 448, 282, UndoAll);
         Add(T("Rifai i 30 servizi in gioco", "Redo the 30 shoots in game"), 306, 448, 282, Redo);
 
+        Add(T("SALVA LE MIE COPERTINE COME NUOVO SET (AUTO)", "SAVE MY COVERS AS A NEW SET (CAR)"), 12, 488, 576, SaveSet);
+
         for (int i = 0; i < MagazineService.Count; i++) _list.Items.Add(Row(i));
         _list.SelectedIndexChanged += (_, _) => ShowPreview();
         _sets.SelectedIndexChanged += (_, _) => ShowPreview();
+        // prima la libreria accanto al programma, poi i profili del gioco
+        if (Directory.Exists(Library))
+        {
+            AddSets(Library);
+            foreach (var dir in Directory.GetDirectories(Library)) AddSets(dir);
+        }
         AddSets(_base);
         _list.SelectedIndex = 0;
     }
@@ -82,6 +92,41 @@ public sealed class MagazineDialog : Form
             _sets.Items.Add($"Set: {prefix}   [{Path.GetFileName(dir)}]");
         }
         if (_sets.SelectedIndex < 0 && _sets.Items.Count > 0) _sets.SelectedIndex = 0;
+    }
+
+    private void SaveSet()
+    {
+        var files = Enumerable.Range(0, MagazineService.Count)
+            .Select(i => (i, file: MagazineService.CoverFile(_base, _profile, i)))
+            .Where(x => File.Exists(x.file)).ToList();
+        if (files.Count == 0) throw new InvalidOperationException(T("Questo profilo non ha copertine.", "This profile has no covers."));
+
+        using var ask = new Form
+        {
+            Text = T("Nome del set (per esempio l'auto)", "Set name (e.g. the car)"), ClientSize = new Size(320, 90),
+            FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            MaximizeBox = false, MinimizeBox = false
+        };
+        var box = new TextBox { Left = 12, Top = 14, Width = 296 };
+        var ok = new Button { Text = "OK", Left = 228, Top = 50, Width = 80, DialogResult = DialogResult.OK };
+        ask.Controls.Add(box);
+        ask.Controls.Add(ok);
+        ask.AcceptButton = ok;
+        if (ask.ShowDialog(this) != DialogResult.OK) return;
+        string name = box.Text.Trim();
+        if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.EndsWith('.'))
+            throw new InvalidOperationException(T("Nome non valido: usa lettere e numeri.", "Invalid name: use letters and digits."));
+        string dir = Path.Combine(Library, name);
+        if (Directory.Exists(dir)) throw new InvalidOperationException(T("Esiste gia' un set con questo nome.", "A set with this name already exists."));
+
+        foreach (var (i, file) in files)
+        {
+            string target = MagazineService.CoverFile(dir, name, i);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+        AddSets(dir);
+        ThemedDialog.Show(this, Strings.Get("t_done"), T($"Set \"{name}\": {files.Count} copertine.", $"Set \"{name}\": {files.Count} covers."), DialogKind.Info);
     }
 
     private void PickFolder()

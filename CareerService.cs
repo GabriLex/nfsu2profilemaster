@@ -4,8 +4,11 @@ using System.Text;
 
 namespace NFSU2ProfileMaster;
 
-public sealed record RaceEvent(uint Hash, string Name, int Stage, int Kind, bool InSet35, uint Prize)
+public sealed record RaceEvent(uint Hash, string Name, int Stage, int Kind, bool InSet35, uint Prize,
+    uint RecordKey, int Discipline)
 {
+    public bool IsScore => Discipline == 5;     // drift: punti, altrimenti tempo
+
     public string Type => Kind == 1 ? "URL" : Kind == 2 ? "SPONSOR" : "RACE";
 }
 
@@ -40,7 +43,8 @@ public static class CareerService
             int s = BinaryPrimitives.ReadUInt16LittleEndian(events.AsSpan(o));
             int e = Array.IndexOf(names, (byte)0, s);
             list.Add(new RaceEvent(U32(events, o + 8), Encoding.ASCII.GetString(names, s, e - s),
-                events[o + 0x37], events[o + 0x34], events[o + 0x34] == 3 && events[o + 0x0D] != 1, U32(events, o + 0x30)));
+                events[o + 0x37], events[o + 0x34], events[o + 0x34] == 3 && events[o + 0x0D] != 1, U32(events, o + 0x30),
+                (uint)(BinaryPrimitives.ReadUInt16LittleEndian(events.AsSpan(o + 0x18)) | events[o + 0x1B] << 16), events[o + 0x0F]));
         }
         return list;
     }
@@ -57,6 +61,32 @@ public static class CareerService
     }
 
     public static bool Won(byte[] save, RaceEvent ev) => Find(save, ev.Hash) is var o && o >= 0 && save[o + 6] == 1;
+
+    // Record: 330 coppie (pista, valore). Tempi in 1/4000 di secondo, drift in punti.
+    private const int Best = 0xC755, BestEnd = 0xD1A5;
+
+    private static int BestSlot(byte[] save, uint key)
+    {
+        for (int o = Best; o < BestEnd; o += 8)
+            if (U32(save, o) == key) return o;
+        return -1;
+    }
+
+    /// <summary>Record salvato (punti per il drift, altrimenti 1/4000 di secondo), o null.</summary>
+    public static uint? Record(byte[] save, RaceEvent ev) =>
+        BestSlot(save, ev.RecordKey) is var o && o >= 0 ? U32(save, o + 4) : null;
+
+    /// <summary>Scrive il record, creando la voce se manca.</summary>
+    public static void SetRecord(byte[] save, RaceEvent ev, uint value)
+    {
+        if (ev.RecordKey == 0) throw new InvalidDataException("Gara senza pista / race has no track.");
+        int o = BestSlot(save, ev.RecordKey);
+        if (o < 0) o = BestSlot(save, 0);
+        if (o < 0) throw new InvalidDataException("Tabella record piena / record table full.");
+        SetU32(save, o, ev.RecordKey);
+        SetU32(save, o + 4, value);
+        CareerSave.RecalculateChecksums(save);
+    }
 
     /// <summary>Applica a una fase: gare vinte, raccolte URL/sponsor/gare, fase completata.</summary>
     public static void Apply(byte[] save, List<RaceEvent> all, int stage, ISet<uint> won, bool done, int current)

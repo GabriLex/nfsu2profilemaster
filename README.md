@@ -22,8 +22,6 @@ A lightweight, user-friendly C sharp utility designed to edit savegames in **Nee
 * **EVERY CUSTOM CAR SWAPPING**
 * **MANUAL SAVEGAMES LOAD**
 * **Player name and money reading**
-* **Magazines and dvd management**
-* **Statistics editor ( partial)**
 
 HackCH stuff (Thanks for the contribute)
 
