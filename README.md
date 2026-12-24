@@ -22,6 +22,8 @@ A lightweight, user-friendly C sharp utility designed to edit savegames in **Nee
 * **EVERY CUSTOM CAR SWAPPING**
 * **MANUAL SAVEGAMES LOAD**
 * **Player name and money reading**
+* **Complete carrer statistics editor**
+ **Magazines and DVD managements**
 
 HackCH stuff (Thanks for the contribute)
 
@@ -35,7 +37,8 @@ MenphisRider stuff (Thanks for the contribute)
 * Owned cars management
 
 FreeInitial stuff (Thanks for the contribute)
-*Profile Management
+
+* Profile Management
   
 
 ## 🛠️ How it Works
