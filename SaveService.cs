@@ -37,6 +37,10 @@ public static class SaveService
     public static byte[] HexToBytes(string hex) =>
         Convert.FromHexString(hex.Replace(" ", "").Replace("\r", "").Replace("\n", ""));
 
+    public static bool IsCoverName(string name) =>
+        System.Text.RegularExpressions.Regex.IsMatch(name, @" (Magazine|DVD) \d+$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     /// <summary>Cerca i profili. Chiave = nome profilo, valore = percorso del file di salvataggio.</summary>
     public static Dictionary<string, string> ScanProfiles()
     {
@@ -71,7 +75,7 @@ public static class SaveService
                     {
                         string name = Path.GetFileName(dir);
                         string file = Path.Combine(dir, name);
-                        if (File.Exists(file) && !found.ContainsKey(name))
+                        if (File.Exists(file) && !found.ContainsKey(name) && !IsCoverName(name))
                             found[name] = file;
                     }
                 }

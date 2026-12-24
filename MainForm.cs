@@ -121,6 +121,31 @@ public sealed class MainForm : Form
         // Cheats
         AddSection("CHEATS", literal: true);
         AddButton("unlock_parts", ApplyPartsUnlock);
+        AddButton("career_btn", () => Run(null, (path, name) =>
+        {
+            // <gioco>\GLOBAL\GLOBALB.BUN: chiesto all'utente
+            string? bun = BunFinder.Find();
+            if (bun == null)
+            {
+                using var pick = new OpenFileDialog { Title = "GLOBAL\\GLOBALB.BUN", Filter = "GLOBALB.BUN|GLOBALB.BUN" };
+                if (pick.ShowDialog(this) != DialogResult.OK) return;
+                bun = pick.FileName;
+                BunFinder.Remember(bun);
+            }
+            using var dlg = new CareerDialog(path, name, CareerService.LoadEvents(File.ReadAllBytes(bun)));
+            dlg.ShowDialog(this);
+        }));
+        AddButton("stats_btn", () => Run(null, (path, name) =>
+        {
+            using var dlg = new StatsDialog(path, name);
+            dlg.ShowDialog(this);
+        }));
+        AddButton("mag_btn", () => Run(null, (path, _) =>
+        {
+            if (!ProfileTools.IsStandardProfile(path)) throw new InvalidOperationException(Strings.Get("mag_std"));
+            using var dlg = new MagazineDialog(path);
+            dlg.ShowDialog(this);
+        }));
 
         var moneyRow = new Panel { Left = Mx, Top = _y + 4, Width = Cw, Height = 44, BackColor = Theme.Bg };
         var lblMoney = new Label { Text = "", ForeColor = Theme.TxtGrey, Font = Theme.Impact(12), AutoSize = false, Left = 0, Top = 0, Width = 90, Height = 44, TextAlign = ContentAlignment.MiddleLeft };
